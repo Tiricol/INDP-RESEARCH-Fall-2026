@@ -1,0 +1,674 @@
+---
+title: "replication_temp"
+output: html_document
+date: "2026-11-13"
+---
+
+```{r message=FALSE, warning=FALSE}
+library(tidyverse)
+library(lme4)
+```
+
+## Load and preprocess data
+
+```{r}
+data_dir  <- if (file.exists("official_sent_bounds.tsv")) "." else "/Users/chenyanze/NLPScholar"
+ns_dir    <- if (dir.exists("naturalstories")) "naturalstories" else "/Users/chenyanze/NS-analysis/naturalstories"
+model_dir <- "targeted_ablation_rds/models"
+dir.create(model_dir, recursive = TRUE, showWarnings = FALSE)
+
+ctrl <- lmerControl(optimizer = "bobyqa", calc.derivs = FALSE, optCtrl = list(maxfun = 2e5))
+
+df_bounds <- read_tsv(file.path(data_dir, "official_sent_bounds.tsv"), show_col_types = FALSE) %>%
+  mutate(is_sent_initial = as.logical(is_sent_initial), is_sent_final = as.logical(is_sent_final)) %>%
+  group_by(item, zone) %>%
+  summarise(
+    sent_id         = first(official_sent_id),
+    in_sent_pos     = first(official_in_sent_pos),
+    is_sent_initial = any(is_sent_initial),
+    is_sent_final   = any(is_sent_final),
+    .groups         = "drop"
+  )
+
+df_gold <- read_tsv(file.path(ns_dir, "words.tsv"), col_names = c("id", "word_text"), quote = "", show_col_types = FALSE) %>%
+  filter(grepl("\\.whole$", id)) %>%
+  separate(id, into = c("item", "word_pos", "type"), sep = "\\.", convert = TRUE) %>%
+  select(item, word_pos) %>%
+  inner_join(df_bounds, by = c("item", "word_pos" = "zone")) %>%
+  arrange(item, word_pos)
+
+df_s <- read_tsv(file.path(data_dir, "oh_gpt2_word_surp.tsv"), quote = "", show_col_types = FALSE)
+df_m <- read_tsv(file.path(data_dir, "oh_gpt2_medium_word_surp.tsv"), quote = "", show_col_types = FALSE)
+df_lex <- df_gold %>% mutate(surp_gpt2s = df_s$llmsurp, surp_gpt2m = df_m$llmsurp)
+
+df_rt <- read_tsv(file.path(ns_dir, "naturalstories_RTS/processed_RTs.tsv"), show_col_types = FALSE)
+subj_lookup <- df_rt %>% distinct(WorkerId) %>% arrange(WorkerId) %>% mutate(subject_id_num = row_number())
+
+data_master <- inner_join(df_rt, df_lex, by = c("item", "zone" = "word_pos")) %>%
+  filter(RT > 100 & RT < 3000 & !is_sent_initial & !is_sent_final) %>%
+  distinct(WorkerId, item, zone, .keep_all = TRUE) %>%
+  left_join(subj_lookup, by = "WorkerId") %>%
+  mutate(
+    partition     = ifelse((subject_id_num + as.integer(sent_id)) %% 2 == 0, "exploratory", "held_out"),
+    log_RT        = log(RT),
+    wt_with_punct = tolower(word),
+    wt_stripped   = gsub("^[[:punct:]]+|[[:punct:]]+$", "", tolower(word)),
+    wt_no_punct   = ifelse(wt_stripped == "", tolower(word), wt_stripped),
+    subj_sent     = paste0(WorkerId, "_", sent_id),
+    raw_len       = nchar(word)
+  )
+
+prepare_subset <- function(df) {
+  df %>% mutate(
+    WorkerId      = factor(WorkerId),
+    subj_sent     = factor(subj_sent),
+    wt_with_punct = factor(wt_with_punct),
+    wt_no_punct   = factor(wt_no_punct),
+    z_length      = as.numeric(scale(raw_len)),
+    z_in_sent_pos = as.numeric(scale(in_sent_pos)),
+    z_surp_gpt2s  = as.numeric(scale(surp_gpt2s)),
+    z_surp_gpt2m  = as.numeric(scale(surp_gpt2m))
+  )
+}
+
+data_exp  <- prepare_subset(filter(data_master, partition == "exploratory"))
+data_held <- prepare_subset(filter(data_master, partition == "held_out"))
+data_full <- prepare_subset(data_master)
+c(Exploratory = nrow(data_exp), Heldout = nrow(data_held), Full = nrow(data_full))
+
+#> Exploratory     Heldout        Full 
+#>      384653      384072      768725
+```
+
+## Full model with all interactions
+
+### Exploratory set
+
+#### Fit baseline model
+```{r}
+### Comment out before knitting
+## code to fit model
+# base_exp <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + (1 + z_length + z_in_sent_pos | WorkerId) + (1 | wt_with_punct) + (1 | subj_sent),
+#   data = data_exp, REML = FALSE, control = ctrl
+# )
+# saveRDS(base_exp, file.path(model_dir, "base_full_wtPunct_ss.rds"))
+```
+
+```{r}
+base_exp = readRDS(file.path(model_dir, "base_full_wtPunct_ss.rds"))
+
+## Display the coefficients
+round(summary(base_exp)$coefficients, 5)
+
+## Display loglik
+logLik(base_exp)
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.70749    0.01841 309.96580
+#> z_length       0.01920    0.00176  10.88537
+#> z_in_sent_pos -0.00644    0.00100  -6.44121
+#> 
+#> 'log Lik.' -21043.17 (df=12)
+```
+
+#### Fit gpt2 small model
+```{r}
+### Comment out before knitting
+## code to fit model
+# gpt2s_exp <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2s + (1 + z_length + z_in_sent_pos + z_surp_gpt2s | WorkerId) + (1 | wt_with_punct) + (1 | subj_sent),
+#   data = data_exp, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2s_exp, file.path(model_dir, "full_gpt2s_ref.rds"))
+```
+
+```{r}
+gpt2s_exp = readRDS(file.path(model_dir, "full_gpt2s_ref.rds"))
+
+## Display the coefficients
+round(summary(gpt2s_exp)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2s_exp)
+
+## Display Delta_LL
+as.numeric(logLik(gpt2s_exp) - logLik(base_exp))
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.70429    0.01841 309.82174
+#> z_length       0.01646    0.00160  10.27400
+#> z_in_sent_pos -0.00623    0.00100  -6.21523
+#> z_surp_gpt2s   0.00785    0.00087   9.06501
+#> 
+#> 'log Lik.' -20859.73 (df=17)
+#> [1] 183.4454  # Delta_LL vs. base_exp
+```
+
+#### Fit gpt2 medium model
+```{r}
+### Comment out before knitting
+## code to fit model
+# gpt2m_exp <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2m + (1 + z_length + z_in_sent_pos + z_surp_gpt2m | WorkerId) + (1 | wt_with_punct) + (1 | subj_sent),
+#   data = data_exp, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2m_exp, file.path(model_dir, "full_gpt2m_ref.rds"))
+```
+
+```{r}
+gpt2m_exp = readRDS(file.path(model_dir, "full_gpt2m_ref.rds"))
+
+## Display the coefficients
+round(summary(gpt2m_exp)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2m_exp)
+
+## Display Delta_LL
+as.numeric(logLik(gpt2m_exp) - logLik(base_exp))
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.70475    0.01842 309.72757
+#> z_length       0.01667    0.00162  10.26350
+#> z_in_sent_pos -0.00616    0.00100  -6.14683
+#> z_surp_gpt2m   0.00758    0.00082   9.25602
+#> 
+#> 'log Lik.' -20866.77 (df=17)
+#> [1] 176.4071  # Delta_LL vs. base_exp
+```
+
+
+### Heldout set
+
+#### Fit baseline model
+```{r}
+### Comment out before knitting
+## code to fit model
+# base_held <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + (1 + z_length + z_in_sent_pos | WorkerId) + (1 | wt_with_punct) + (1 | subj_sent),
+#   data = data_held, REML = FALSE, control = ctrl
+# )
+# saveRDS(base_held, file.path(model_dir, "heldout_base_ref.rds"))
+```
+
+```{r}
+base_held = readRDS(file.path(model_dir, "heldout_base_ref.rds"))
+
+## Display the coefficients
+round(summary(base_held)$coefficients, 5)
+
+## Display loglik
+logLik(base_held)
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.70726    0.01810 315.37124
+#> z_length       0.01926    0.00169  11.42110
+#> z_in_sent_pos -0.00801    0.00097  -8.28866
+#> 
+#> 'log Lik.' -21996.22 (df=12)
+```
+
+#### Fit gpt2 small model
+```{r}
+### Comment out before knitting
+## code to fit model
+# gpt2s_held <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2s + (1 + z_length + z_in_sent_pos + z_surp_gpt2s | WorkerId) + (1 | wt_with_punct) + (1 | subj_sent),
+#   data = data_held, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2s_held, file.path(model_dir, "heldout_full_gpt2s_ref.rds"))
+```
+
+```{r}
+gpt2s_held = readRDS(file.path(model_dir, "heldout_full_gpt2s_ref.rds"))
+
+## Display the coefficients
+round(summary(gpt2s_held)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2s_held)
+
+## Display Delta_LL
+as.numeric(logLik(gpt2s_held) - logLik(base_held))
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.70438    0.01810 315.12029
+#> z_length       0.01671    0.00159  10.48664
+#> z_in_sent_pos -0.00782    0.00096  -8.10304
+#> z_surp_gpt2s   0.00708    0.00087   8.15496
+#> 
+#> 'log Lik.' -21847.97 (df=17)
+#> [1] 148.2462  # Delta_LL vs. base_held
+```
+
+#### Fit gpt2 medium model
+```{r}
+### Comment out before knitting
+## code to fit model
+# gpt2m_held <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2m + (1 + z_length + z_in_sent_pos + z_surp_gpt2m | WorkerId) + (1 | wt_with_punct) + (1 | subj_sent),
+#   data = data_held, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2m_held, file.path(model_dir, "heldout_full_gpt2m_ref.rds"))
+```
+
+```{r}
+gpt2m_held = readRDS(file.path(model_dir, "heldout_full_gpt2m_ref.rds"))
+
+## Display the coefficients
+round(summary(gpt2m_held)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2m_held)
+
+## Display Delta_LL
+as.numeric(logLik(gpt2m_held) - logLik(base_held))
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.70481    0.01810 315.18623
+#> z_length       0.01695    0.00160  10.56004
+#> z_in_sent_pos -0.00776    0.00096  -8.04164
+#> z_surp_gpt2m   0.00683    0.00084   8.16585
+#> 
+#> 'log Lik.' -21849.15 (df=17)
+#> [1] 147.0664  # Delta_LL vs. base_held
+```
+
+
+### Full set
+
+#### Fit baseline model
+```{r}
+### Comment out before knitting
+## code to fit model
+# base_full <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + (1 + z_length + z_in_sent_pos | WorkerId) + (1 | wt_with_punct) + (1 | subj_sent),
+#   data = data_full, REML = FALSE, control = ctrl
+# )
+# saveRDS(base_full, file.path(model_dir, "fullset_base_ref.rds"))
+```
+
+```{r}
+base_full = readRDS(file.path(model_dir, "fullset_base_ref.rds"))
+
+## Display the coefficients
+round(summary(base_full)$coefficients, 5)
+
+## Display loglik
+logLik(base_full)
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.70757    0.01821 313.47778
+#> z_length       0.01968    0.00167  11.80077
+#> z_in_sent_pos -0.00714    0.00078  -9.13050
+#> 
+#> 'log Lik.' -41511.88 (df=12)
+```
+
+#### Fit gpt2 small model
+```{r}
+### Comment out before knitting
+## code to fit model
+# gpt2s_full <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2s + (1 + z_length + z_in_sent_pos + z_surp_gpt2s | WorkerId) + (1 | wt_with_punct) + (1 | subj_sent),
+#   data = data_full, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2s_full, file.path(model_dir, "fullset_full_gpt2s_ref.rds"))
+```
+
+```{r}
+gpt2s_full = readRDS(file.path(model_dir, "fullset_full_gpt2s_ref.rds"))
+
+## Display the coefficients
+round(summary(gpt2s_full)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2s_full)
+
+## Display Delta_LL
+as.numeric(logLik(gpt2s_full) - logLik(base_full))
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.70432    0.01821 313.26055
+#> z_length       0.01704    0.00153  11.16589
+#> z_in_sent_pos -0.00691    0.00078  -8.84318
+#> z_surp_gpt2s   0.00756    0.00072  10.47585
+#> 
+#> 'log Lik.' -41199.13 (df=17)
+#> [1] 312.7467  # Delta_LL vs. base_full
+```
+
+#### Fit gpt2 medium model
+```{r}
+### Comment out before knitting
+## code to fit model
+# gpt2m_full <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2m + (1 + z_length + z_in_sent_pos + z_surp_gpt2m | WorkerId) + (1 | wt_with_punct) + (1 | subj_sent),
+#   data = data_full, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2m_full, file.path(model_dir, "fullset_full_gpt2m_ref.rds"))
+```
+
+```{r}
+gpt2m_full = readRDS(file.path(model_dir, "fullset_full_gpt2m_ref.rds"))
+
+## Display the coefficients
+round(summary(gpt2m_full)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2m_full)
+
+## Display Delta_LL
+as.numeric(logLik(gpt2m_full) - logLik(base_full))
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.70482    0.01821 313.30131
+#> z_length       0.01726    0.00154  11.18133
+#> z_in_sent_pos -0.00685    0.00078  -8.77846
+#> z_surp_gpt2m   0.00723    0.00068  10.61491
+#> 
+#> 'log Lik.' -41214.36 (df=17)
+#> [1] 297.5114  # Delta_LL vs. base_full
+```
+
+
+### Synthesis
+
+```{r}
+synthesis_full_re <- tibble(
+  Set          = c("Exploratory", "Heldout", "Full"),
+  base_logLik  = c(as.numeric(logLik(base_exp)),  as.numeric(logLik(base_held)),  as.numeric(logLik(base_full))),
+  gpt2s_logLik = c(as.numeric(logLik(gpt2s_exp)), as.numeric(logLik(gpt2s_held)), as.numeric(logLik(gpt2s_full))),
+  dLL_gpt2s    = gpt2s_logLik - base_logLik,
+  gpt2m_logLik = c(as.numeric(logLik(gpt2m_exp)), as.numeric(logLik(gpt2m_held)), as.numeric(logLik(gpt2m_full))),
+  dLL_gpt2m    = gpt2m_logLik - base_logLik
+)
+print(synthesis_full_re)
+
+#>          Set base_logLik gpt2s_logLik dLL_gpt2s gpt2m_logLik dLL_gpt2m
+#>  Exploratory   -21043.17    -20859.73    183.45    -20866.77    176.41
+#>      Heldout   -21996.22    -21847.97    148.25    -21849.15    147.07
+#>         Full   -41511.88    -41199.13    312.75    -41214.36    297.51
+```
+
+## Model without subject sent
+
+### Exploratory set
+
+#### Fit baseline model
+```{r}
+### Comment out before knitting
+## code to fit model
+# base_exp_noss <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + (1 + z_length + z_in_sent_pos | WorkerId) + (1 | wt_with_punct),
+#   data = data_exp, REML = FALSE, control = ctrl
+# )
+# saveRDS(base_exp_noss, file.path(model_dir, "base_wtPunct_noSS.rds"))
+```
+
+```{r}
+base_exp_noss = readRDS(file.path(model_dir, "base_wtPunct_noSS.rds"))
+
+## Display the coefficients
+round(summary(base_exp_noss)$coefficients, 5)
+
+## Display loglik
+logLik(base_exp_noss)
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.70916    0.01855 307.73980
+#> z_length       0.02400    0.00232  10.35416
+#> z_in_sent_pos -0.00258    0.00143  -1.80028
+#> 
+#> 'log Lik.' -65989.54 (df=11)
+```
+
+#### Fit gpt2 model
+```{r}
+### Comment out before knitting
+## code to fit model
+# gpt2s_exp_noss <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2s + (1 + z_length + z_in_sent_pos + z_surp_gpt2s | WorkerId) + (1 | wt_with_punct),
+#   data = data_exp, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2s_exp_noss, file.path(model_dir, "full_gpt2s_noSS.rds"))
+```
+
+```{r}
+gpt2s_exp_noss = readRDS(file.path(model_dir, "full_gpt2s_noSS.rds"))
+
+## Display the coefficients
+round(summary(gpt2s_exp_noss)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2s_exp_noss)
+
+## Display Delta_LL
+as.numeric(logLik(gpt2s_exp_noss) - logLik(base_exp_noss))
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.70365    0.01855 307.50749
+#> z_length       0.01949    0.00227   8.59483
+#> z_in_sent_pos -0.00223    0.00143  -1.56128
+#> z_surp_gpt2s   0.01299    0.00116  11.22773
+#> 
+#> 'log Lik.' -65705.38 (df=16)
+#> [1] 284.1607  # Delta_LL vs. base_exp_noss
+```
+
+
+## Model with word_type without punctuation
+
+### Exploratory set
+
+#### Fit baseline model
+```{r}
+### Comment out before knitting
+## code to fit model
+# base_exp_nopunct <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + (1 + z_length + z_in_sent_pos | WorkerId) + (1 | wt_no_punct) + (1 | subj_sent),
+#   data = data_exp, REML = FALSE, control = ctrl
+# )
+# saveRDS(base_exp_nopunct, file.path(model_dir, "base_wtNoPunct_ss.rds"))
+```
+
+```{r}
+base_exp_nopunct = readRDS(file.path(model_dir, "base_wtNoPunct_ss.rds"))
+
+## Display the coefficients
+round(summary(base_exp_nopunct)$coefficients, 5)
+
+## Display loglik
+logLik(base_exp_nopunct)
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.70670    0.01842 309.76656
+#> z_length       0.01974    0.00174  11.31703
+#> z_in_sent_pos -0.00628    0.00100  -6.27050
+#> 
+#> 'log Lik.' -21237.52 (df=12)
+```
+
+#### Fit gpt2 model
+```{r}
+### Comment out before knitting
+## code to fit model
+# gpt2s_exp_nopunct <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2s + (1 + z_length + z_in_sent_pos + z_surp_gpt2s | WorkerId) + (1 | wt_no_punct) + (1 | subj_sent),
+#   data = data_exp, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2s_exp_nopunct, file.path(model_dir, "full_gpt2s_wtNoPunct.rds"))
+```
+
+```{r}
+gpt2s_exp_nopunct = readRDS(file.path(model_dir, "full_gpt2s_wtNoPunct.rds"))
+
+## Display the coefficients
+round(summary(gpt2s_exp_nopunct)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2s_exp_nopunct)
+
+## Display Delta_LL
+as.numeric(logLik(gpt2s_exp_nopunct) - logLik(base_exp_nopunct))
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.70360    0.01842 309.62905
+#> z_length       0.01684    0.00158  10.65009
+#> z_in_sent_pos -0.00609    0.00100  -6.06385
+#> z_surp_gpt2s   0.00744    0.00085   8.73772
+#> 
+#> 'log Lik.' -21056.24 (df=17)
+#> [1] 181.2792  # Delta_LL vs. base_exp_nopunct
+```
+
+
+## Model without word_type and subject_sent
+
+### Exploratory set
+
+#### Fit baseline model
+```{r}
+### Comment out before knitting
+## code to fit model
+# base_exp_min <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + (1 + z_length + z_in_sent_pos | WorkerId),
+#   data = data_exp, REML = FALSE, control = ctrl
+# )
+# saveRDS(base_exp_min, file.path(model_dir, "base_noWT_noSS.rds"))
+```
+
+```{r}
+base_exp_min = readRDS(file.path(model_dir, "base_noWT_noSS.rds"))
+
+## Display the coefficients
+round(summary(base_exp_min)$coefficients, 5)
+
+## Display loglik
+logLik(base_exp_min)
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.71441    0.01833 311.76501
+#> z_length       0.01631    0.00162  10.06574
+#> z_in_sent_pos -0.00098    0.00146  -0.67093
+#> 
+#> 'log Lik.' -69490.00 (df=10)
+```
+
+#### Fit gpt2 model
+```{r}
+### Comment out before knitting
+## code to fit model
+# gpt2s_exp_min <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2s + (1 + z_length + z_in_sent_pos + z_surp_gpt2s | WorkerId),
+#   data = data_exp, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2s_exp_min, file.path(model_dir, "full_gpt2s_noWT_noSS.rds"))
+```
+
+```{r}
+gpt2s_exp_min = readRDS(file.path(model_dir, "full_gpt2s_noWT_noSS.rds"))
+
+## Display the coefficients
+round(summary(gpt2s_exp_min)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2s_exp_min)
+
+## Display Delta_LL
+as.numeric(logLik(gpt2s_exp_min) - logLik(base_exp_min))
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.71418    0.01832 311.83213
+#> z_length       0.01049    0.00159   6.57791
+#> z_in_sent_pos -0.00073    0.00146  -0.50240
+#> z_surp_gpt2s   0.01113    0.00106  10.49572
+#> 
+#> 'log Lik.' -69122.42 (df=15)
+#> [1] 367.5807  # Delta_LL vs. base_exp_min
+```
+
+
+### Full set
+
+#### Fit baseline model
+```{r}
+### Comment out before knitting
+## code to fit model
+# base_full_min <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + (1 + z_length + z_in_sent_pos | WorkerId),
+#   data = data_full, REML = FALSE, control = ctrl
+# )
+# saveRDS(base_full_min, file.path(model_dir, "fullset_base_noWT_noSS.rds"))
+```
+
+```{r}
+base_full_min = readRDS(file.path(model_dir, "fullset_base_noWT_noSS.rds"))
+
+## Display the coefficients
+round(summary(base_full_min)$coefficients, 5)
+
+## Display loglik
+logLik(base_full_min)
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.71356    0.01825 313.03229
+#> z_length       0.01602    0.00155  10.34997
+#> z_in_sent_pos -0.00131    0.00115  -1.13973
+#> 
+#> 'log Lik.' -138381.00 (df=10)
+```
+
+#### Fit gpt2 model
+```{r}
+### Comment out before knitting
+## code to fit model
+# gpt2s_full_min <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2s + (1 + z_length + z_in_sent_pos + z_surp_gpt2s | WorkerId),
+#   data = data_full, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2s_full_min, file.path(model_dir, "fullset_full_gpt2s_noWT_noSS.rds"))
+```
+
+```{r}
+gpt2s_full_min = readRDS(file.path(model_dir, "fullset_full_gpt2s_noWT_noSS.rds"))
+
+## Display the coefficients
+round(summary(gpt2s_full_min)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2s_full_min)
+
+## Display Delta_LL
+as.numeric(logLik(gpt2s_full_min) - logLik(base_full_min))
+
+#>               Estimate Std. Error   t value
+#> (Intercept)    5.71335    0.01825 313.00143
+#> z_length       0.01066    0.00154   6.94218
+#> z_in_sent_pos -0.00109    0.00115  -0.94972
+#> z_surp_gpt2s   0.01029    0.00089  11.49955
+#> 
+#> 'log Lik.' -137732.68 (df=15)
+#> [1] 648.3187  # Delta_LL vs. base_full_min
+```
+
+
+### Synthesis (Ablations)
+
+```{r}
+synthesis_ablations <- tibble(
+  Set         = c("Exploratory", "Exploratory", "Exploratory", "Full"),
+  Model_Spec  = c("Without subj_sent", "Word type no punct", "No word_type & no subj_sent", "No word_type & no subj_sent"),
+  base_logLik = c(as.numeric(logLik(base_exp_noss)),  as.numeric(logLik(base_exp_nopunct)),  as.numeric(logLik(base_exp_min)),  as.numeric(logLik(base_full_min))),
+  gpt2_logLik = c(as.numeric(logLik(gpt2s_exp_noss)), as.numeric(logLik(gpt2s_exp_nopunct)), as.numeric(logLik(gpt2s_exp_min)), as.numeric(logLik(gpt2s_full_min))),
+  Delta_LL    = gpt2_logLik - base_logLik
+)
+print(synthesis_ablations)
+
+#>          Set                       Model_Spec base_logLik gpt2_logLik Delta_LL
+#>  Exploratory  Without subj_sent (GPT-2 Small)   -65989.54   -65705.38   284.16
+#>  Exploratory Word type no punct (GPT-2 Small)   -21237.52   -21056.24   181.28
+#>  Exploratory      No word_type & no subj_sent   -69490.00   -69122.42   367.58
+#>         Full      No word_type & no subj_sent  -138381.00  -137732.68   648.32
+```
