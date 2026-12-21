@@ -16,10 +16,10 @@ library(knitr)
 
 ## Pipeline Adjustments for the 2025 Corrected Dataset
 
-This companion report applies the exact LME evaluation pipeline from our 2023 benchmark replication to the updated 2025 Natural Stories SPR release (`naturalstories_RTS/processed_RTs.tsv`), which resolves word-zone misalignments in the legacy `naturalstories.evmeasures` file. Adapting the pipeline to the 2025 release requires four data-processing adjustments:
+This companion report applies the exact LME evaluation pipeline from our 2023 benchmark replication to the updated 2025 Natural Stories SPR release (`naturalstories/processed_RTs.tsv`), which resolves word-zone misalignments in the legacy `naturalstories.evmeasures` file. Adapting the pipeline to the 2025 release requires four data-processing adjustments:
 
 1. **Schema Mapping & Trial Deduplication**: Unlike space-separated `naturalstories.evmeasures` (`subject`, `fdur`), `processed_RTs.tsv` is tab-separated (`WorkerId`, `RT`, `item`, `zone`, `word`, `correct`). We apply `distinct(WorkerId, item, zone, .keep_all = TRUE)` prior to merging to ensure unique participant-token observations (`768,725` filtered rows).
-2. **Sentence Boundary Reconstruction from Aligned PTB Parses**: Because `processed_RTs.tsv` omits sentence indices (`sentid`), within-sentence positions (`sentpos`), and boundary flags—and heuristic punctuation splitting can misalign abbreviations (e.g., *Mr.*, *U.S.*) or dialogue-internal punctuation—we reconstruct exact sentence boundaries directly from the 485 top-level `(ROOT` trees of the official aligned Penn Treebank constituent parses (`naturalstories/parses/penn/all-parses-aligned.txt.penn`) via `pipeline/build_official_sent_bounds.py`. Leaf coordinates (`token/item.zone[.subtok]`, excluding `-NONE-` traces) are deduplicated per tree back to screen-presented `(item, zone)` units (`data/official_sent_bounds.tsv`), recovering `sent_id` (`1..485`), `in_sent_pos`, `is_sent_initial`, and `is_sent_final`.
+2. **Sentence Boundary Reconstruction from Aligned PTB Parses**: Because `processed_RTs.tsv` omits sentence indices (`sentid`), within-sentence positions (`sentpos`), and boundary flags—and heuristic punctuation splitting can misalign abbreviations (e.g., *Mr.*, *U.S.*) or dialogue-internal punctuation—we reconstruct exact sentence boundaries directly from the 485 top-level `(ROOT` trees of the official Natural Stories aligned Penn Treebank constituent parses (`all-parses-aligned.txt.penn`) via `pipeline/build_official_sent_bounds.py`. Leaf coordinates (`token/item.zone[.subtok]`, excluding `-NONE-` traces) are deduplicated per tree back to screen-presented `(item, zone)` units (`data/official_sent_bounds.tsv`), recovering `sent_id` (`1..485`), `in_sent_pos`, `is_sent_initial`, and `is_sent_final`.
 3. **Master Token Alignment & Orthographic Word Length**: Because `processed_RTs.tsv` also omits precomputed word lengths (`wlen`), we merge the 10,256 `.whole` presentation zones from `words.tsv` with `official_sent_bounds.tsv`. Surface tokens are normalized to ASCII punctuation (`whole_clean`) and used for both the `word_type` random effect and character length (`nchar(whole_clean)`).
 4. **Sentence-ID Indexing in Modulo-4 Partitioning**: `official_sent_bounds.tsv` uses 1-indexed sentence IDs (`1..485`) rather than the 0-indexed `sentid` (`0..484`) in `evmeasures`. While `cat_codes_mod4` automatically re-indexes surviving post-filter factors from `0`, `raw_sentid_mod4` explicitly shifts `as.integer(sent_id) - 1L` to maintain a consistent 0-indexed comparison.
 
@@ -31,22 +31,36 @@ cat_codes <- function(x) {
   match(x, u) - 1L
 }
 
-resolve_file <- function(dir_path, candidates) {
-  paths <- file.path(dir_path, candidates)
+resolve_file <- function(dirs, candidates) {
+  grid  <- expand.grid(cand = candidates, dir = dirs, stringsAsFactors = FALSE)
+  paths <- ifelse(grid$dir == ".", grid$cand, file.path(grid$dir, grid$cand))
   hit   <- paths[file.exists(paths)]
-  if (length(hit) == 0) stop(paste("Missing file:", paste(candidates, collapse = " or ")))
+  if (length(hit) == 0) {
+    stop(paste(
+      "Missing file:", paste(candidates, collapse = " or "),
+      "\nSearched in:", paste(dirs, collapse = ", ")
+    ))
+  }
   hit[1]
 }
 
-nlpscholar_dir <- "/Users/chenyanze/NLPScholar"
-ns_root        <- "/Users/chenyanze/NS-analysis"
-words_path     <- file.path(ns_root, "naturalstories/words.tsv")
-bounds_path    <- file.path(nlpscholar_dir, "official_sent_bounds.tsv")
-rt_path        <- resolve_file(ns_root, c(
-  "naturalstories/naturalstories_RTS/processed_RTs.tsv",
-  "naturalstories/naturalstories_RTs/processed_RTs.tsv"
+root_dirs <- unique(c(".", "..", "/Users/chenyanze/NS-analysis"))
+data_dirs <- unique(c(
+  "data", "../data", "surprisals", "../surprisals", ".", "..",
+  "/Users/chenyanze/NS-analysis/data",
+  "/Users/chenyanze/NS-analysis",
+  "/Users/chenyanze/NLPScholar"
 ))
-model_dir      <- file.path(ns_root, "models_rt2025")
+
+words_path  <- resolve_file(root_dirs, c("naturalstories/words.tsv", "words.tsv"))
+bounds_path <- resolve_file(data_dirs, "official_sent_bounds.tsv")
+rt_path     <- resolve_file(root_dirs, c(
+  "naturalstories/processed_RTs.tsv",
+  "naturalstories/naturalstories_RTS/processed_RTs.tsv",
+  "naturalstories/naturalstories_RTs/processed_RTs.tsv",
+  "processed_RTs.tsv"
+))
+model_dir   <- resolve_file(root_dirs, "models_rt2025")
 
 ctrl <- lmerControl(optimizer = "bobyqa", calc.derivs = FALSE, optCtrl = list(maxfun = 2e5))
 
@@ -85,7 +99,7 @@ stopifnot(nrow(df_gold) == 10256)
 
 ## 2. Attach pre-extracted word-level GPT-2 surprisals
 read_surp <- function(candidates) {
-  df_w <- read_tsv(resolve_file(nlpscholar_dir, candidates), quote = "", show_col_types = FALSE)
+  df_w <- read_tsv(resolve_file(data_dirs, candidates), quote = "", show_col_types = FALSE)
   stopifnot(nrow(df_w) == 10256)
   df_w$llmsurp
 }
