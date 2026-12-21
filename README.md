@@ -41,26 +41,30 @@ $$
 
 ## Repository Structure
 
-```
+```text
 .
 ├── README.md
-├── pipeline/                            # Core replication scripts & compiled PDF reports
+├── .gitignore
+├── pipeline/                            # Core preprocessing, replication scripts & PDF reports
+│   ├── build_official_sent_bounds.py    # Extracts PTB sentence IDs & boundary flags from aligned parses
 │   ├── Oh_Schuler_pipeline_rep.R        # Fits & caches 10 LME models on 2023 evmeasures
 │   ├── Oh_Schuler_Replication.Rmd       # R Markdown report for 2023 exact replication
 │   ├── Oh_Schuler_eva.pdf               # Compiled PDF report (2023 legacy data)
 │   ├── Oh_Schuler_pipeline_rep_2025.R   # Fits & caches 10 LME models on 2025 processed_RTs.tsv
 │   ├── Oh_Schuler_Replication_2025.Rmd  # Companion R Markdown report for 2025 corrected data
 │   └── Oh_Schuler_2025.pdf              # Compiled PDF report (2025 corrected data)
-├── ev2023_split_comparison.tsv          # Cached Delta_LL summary table (2023 data)
-├── rt2025_split_comparison.tsv          # Cached Delta_LL summary table (2025 data)
-├── data/
-│   ├── official_sent_bounds.tsv         # Official PTB sentence IDs & boundary flags
-│   ├── oh_gpt2_word_surp.tsv            # GPT-2 Small (124M) word-level surprisals (10,256 rows)
+├── ev2023_split_comparison.tsv          # Cached Delta_LL & beta summary table (2023 data)
+├── rt2025_split_comparison.tsv          # Cached Delta_LL & beta summary table (2025 data)
+├── data/                                # Pre-extracted word-level features (10,256 presentation zones)
+│   ├── official_sent_bounds.tsv         # Official PTB sentence IDs (1..485) & boundary flags
+│   ├── oh_gpt2_word_surp.tsv            # GPT-2 Small (124M) word-level surprisals
 │   ├── oh_gpt2_medium_word_surp.tsv     # GPT-2 Medium (355M) word-level surprisals
 │   ├── oh_gpt2_large_word_surp.tsv      # GPT-2 Large (774M) word-level surprisals
 │   └── oh_gpt2_xl_word_surp.tsv         # GPT-2 XL (1.5B) word-level surprisals
 ├── naturalstories/                      # Official Natural Stories corpus directory
-│   ├── words.tsv
+│   ├── words.tsv                        # Master token-to-zone alignment table
+│   ├── parses/penn/
+│   │   └── all-parses-aligned.txt.penn  # Aligned PTB constituent trees (input to boundary script)
 │   ├── naturalstories.evmeasures        # [Not uploaded due to GitHub file-size limits]*
 │   └── naturalstories_RTS/
 │       └── processed_RTs.tsv            # [Not uploaded due to GitHub file-size limits]*
@@ -68,7 +72,7 @@ $$
 └── models_rt2025/                       # [Not uploaded due to GitHub file-size limits]*
 ```
 
-> **\*Note on Large Files:** Due to GitHub file-size limits, `naturalstories.evmeasures`, `processed_RTs.tsv`, and the fitted `.rds` model caches (`models_ev2023/` and `models_rt2025/`) are currently omitted from this repository. Alternative hosting for external download (e.g., GitHub Releases / OSF / Google Drive) is currently being arranged.
+> **\*Note on Large Files:** Due to GitHub file-size limits, `naturalstories.evmeasures`, `processed_RTs.tsv`, and the fitted `.rds` LME model caches (`models_ev2023/` and `models_rt2025/`) are currently omitted from this repository. Alternative external hosting (e.g., GitHub Releases / OSF / Google Drive) is being arranged.
 
 > **Path Configuration Note**: Before running on a new machine, verify that `nlpscholar_dir` and `ns_dir` / `ns_root` at the top of the `.R` and `.Rmd` files point to your local `data/` and `naturalstories/` directories.
 
