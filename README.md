@@ -62,13 +62,11 @@ $$
 │   ├── oh_gpt2_medium_word_surp.tsv     # GPT-2 Medium (355M) word-level surprisals
 │   ├── oh_gpt2_large_word_surp.tsv      # GPT-2 Large (774M) word-level surprisals
 │   └── oh_gpt2_xl_word_surp.tsv         # GPT-2 XL (1.5B) word-level surprisals
-├── naturalstories/                      # Official Natural Stories corpus directory
+├── naturalstories/                      # Official Natural Stories corpus files
 │   ├── words.tsv                        # Master token-to-zone alignment table
-│   ├── parses/penn/
-│   │   └── all-parses-aligned.txt.penn  # Aligned PTB constituent trees (input to boundary script)
+│   ├── all-parses-aligned.txt.penn      # Aligned PTB constituent trees (input to boundary script)
 │   ├── naturalstories.evmeasures        # [Not uploaded due to GitHub file-size limits]*
-│   └── naturalstories_RTS/
-│       └── processed_RTs.tsv            # [Not uploaded due to GitHub file-size limits]*
+│   └── processed_RTs.tsv                # [Not uploaded due to GitHub file-size limits]*
 ├── models_ev2023/                       # [Not uploaded due to GitHub file-size limits]*
 └── models_rt2025/                       # [Not uploaded due to GitHub file-size limits]*
 ```
