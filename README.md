@@ -8,7 +8,7 @@ This repository provides a complete, standalone statistical evaluation pipeline 
    * **2023 Legacy Pipeline (`pipeline/Oh_Schuler_pipeline_rep.R` / `Oh_Schuler_Replication.Rmd`)**: Evaluates models on the archived `naturalstories.evmeasures` dataset used in Oh & Schuler (2023), reproducing their published $\Delta\text{LL}$ benchmarks to two decimal places (`613.31`, `599.78`, `561.25`, `499.50`).
    * **2025 Corrected Pipeline (`pipeline/Oh_Schuler_pipeline_rep_2025.R` / `Oh_Schuler_Replication_2025.Rmd`)**: Applies the identical LME specification to the updated `naturalstories/processed_RTs.tsv` release (which fixes legacy word-zone misalignments). Adapting to the 2025 schema incorporates four adjustments:
      * **Trial Deduplication**: Deduplicating participant-token trials via `distinct(WorkerId, item, zone, .keep_all = TRUE)` (`768,725` filtered observations).
-     * **PTB Sentence Boundary Reconstruction**: Reconstructing exact sentence IDs (`1..485`), within-sentence positions, and boundary flags (`data/official_sent_bounds.tsv`) directly from the 485 top-level `(ROOT` constituent trees in `naturalstories/all-parses-aligned.txt.penn` via `pipeline/build_official_sent_bounds.py` (mapping `item.zone[.subtok]` leaves back to unique screen-presented `(item, zone)` units while excluding `-NONE-` traces).
+     * **PTB Sentence Boundary Reconstruction**: Reconstructing exact sentence IDs (`1..485`), within-sentence positions, and boundary flags (`data/official_sent_bounds.tsv`, pre-generated via `pipeline/build_official_sent_bounds.py` from the upstream Natural Stories aligned Penn Treebank parses `all-parses-aligned.txt.penn`).
      * **Master Token & Length Alignment**: Merging the 10,256 `.whole` tokens from `naturalstories/words.tsv` (ASCII-normalized as `whole_clean`) with `official_sent_bounds.tsv` to recover `word_type` random-effect levels and orthographic character lengths (`nchar(whole_clean)`).
      * **Modulo-4 Index Alignment**: Accounting for 1-indexed sentence IDs (`1..485`) in `official_sent_bounds.tsv` vs. 0-indexed `sentid` (`0..484`) in `evmeasures`.
 
@@ -32,7 +32,7 @@ $$\mathrm{is\_exp} = \bigl(\mathrm{cat\_codes}(\mathrm{subject}) + \mathrm{cat\_
 .
 ├── README.md
 ├── pipeline/                            # Core preprocessing, replication scripts & PDF reports
-│   ├── build_official_sent_bounds.py    # Extracts PTB sentence IDs & boundary flags from aligned parses
+│   ├── build_official_sent_bounds.py    # Provenance script for extracting PTB sentence boundaries
 │   ├── Oh_Schuler_pipeline_rep.R        # Fits & caches 10 LME models on 2023 evmeasures
 │   ├── Oh_Schuler_Replication.Rmd       # R Markdown report for 2023 exact replication
 │   ├── Oh_Schuler_eva.pdf               # Compiled PDF report (2023 legacy data)
@@ -42,7 +42,7 @@ $$\mathrm{is\_exp} = \bigl(\mathrm{cat\_codes}(\mathrm{subject}) + \mathrm{cat\_
 ├── ev2023_split_comparison.tsv          # Cached Delta_LL & beta summary table (2023 data)
 ├── rt2025_split_comparison.tsv          # Cached Delta_LL & beta summary table (2025 data)
 ├── data/                                # Pre-extracted word-level features (10,256 presentation zones)
-│   ├── official_sent_bounds.tsv         # Official PTB sentence IDs (1..485) & boundary flags
+│   ├── official_sent_bounds.tsv         # Pre-generated PTB sentence IDs (1..485) & boundary flags
 │   ├── oh_gpt2_word_surp.tsv            # GPT-2 Small (124M) word-level surprisals
 │   ├── oh_gpt2_medium_word_surp.tsv     # GPT-2 Medium (355M) word-level surprisals
 │   ├── oh_gpt2_large_word_surp.tsv      # GPT-2 Large (774M) word-level surprisals
@@ -61,7 +61,7 @@ $$\mathrm{is\_exp} = \bigl(\mathrm{cat\_codes}(\mathrm{subject}) + \mathrm{cat\_
 
 * **R** ($\ge$ 4.2.0) with packages: `tidyverse` (`dplyr`, `readr`, `tidyr`), `lme4`, `knitr`, `rmarkdown`
 * Optional (for knitting PDF reports): `tinytex` (`tinytex::install_tinytex()`)
-* Optional (only if regenerating `data/official_sent_bounds.tsv` from PTB parses): **Python 3** with `pandas`
+* Optional (only if regenerating `data/official_sent_bounds.tsv` from upstream PTB parses): **Python 3** with `pandas`
 
 Install required R packages via:
 
@@ -75,7 +75,7 @@ Place `naturalstories.evmeasures` and `processed_RTs.tsv` inside `naturalstories
 
 ### 0. (Optional) Regenerate Official PTB Sentence Boundaries
 
-`data/official_sent_bounds.tsv` is already pre-generated. To rebuild it from `naturalstories/all-parses-aligned.txt.penn`:
+`data/official_sent_bounds.tsv` is already pre-generated and ready to use. You only need to run `build_official_sent_bounds.py` if you download `parses/penn/all-parses-aligned.txt.penn` from the official [Natural Stories repository](https://github.com/languageMIT/naturalstories) into `naturalstories/` and wish to rebuild the mapping from scratch:
 
 ```bash
 python pipeline/build_official_sent_bounds.py
