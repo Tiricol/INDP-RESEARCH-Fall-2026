@@ -17,27 +17,52 @@ cat_codes <- function(x) {
   match(x, u) - 1L
 }
 
-resolve_file <- function(dir_path, candidates) {
-  paths <- file.path(dir_path, candidates)
+resolve_file <- function(dirs, candidates) {
+  grid  <- expand.grid(cand = candidates, dir = dirs, stringsAsFactors = FALSE)
+  paths <- ifelse(grid$dir == ".", grid$cand, file.path(grid$dir, grid$cand))
   hit   <- paths[file.exists(paths)]
-  if (length(hit) == 0) stop(paste("Missing file:", paste(candidates, collapse = " or ")))
+  if (length(hit) == 0) {
+    stop(paste(
+      "Missing file:", paste(candidates, collapse = " or "),
+      "\nSearched in:", paste(dirs, collapse = ", ")
+    ))
+  }
   hit[1]
 }
 
-nlpscholar_dir <- "/Users/chenyanze/NLPScholar"
-ns_root        <- "/Users/chenyanze/NS-analysis"
-words_path     <- file.path(ns_root, "naturalstories/words.tsv")
-bounds_path    <- file.path(nlpscholar_dir, "official_sent_bounds.tsv")
-rt_path        <- resolve_file(ns_root, c(
-  "naturalstories/naturalstories_RTS/processed_RTs.tsv",
-  "naturalstories/naturalstories_RTs/processed_RTs.tsv"
+# Automatically detect repository root whether run from repo root or inside pipeline/
+repo_root <- if (file.exists("naturalstories/words.tsv") || dir.exists("data")) {
+  "."
+} else if (file.exists("../naturalstories/words.tsv") || dir.exists("../data")) {
+  ".."
+} else {
+  "/Users/chenyanze/NS-analysis"
+}
+
+root_dirs <- unique(c(repo_root, ".", "..", "/Users/chenyanze/NS-analysis"))
+data_dirs <- unique(c(
+  file.path(repo_root, "data"),
+  "data", "../data", "surprisals", "../surprisals", ".", "..",
+  "/Users/chenyanze/NS-analysis/data",
+  "/Users/chenyanze/NS-analysis",
+  "/Users/chenyanze/NLPScholar"
 ))
 
-model_dir      <- file.path(ns_root, "models_rt2025")
-out_tsv        <- file.path(ns_root, "rt2025_split_comparison.tsv")
+words_path  <- resolve_file(root_dirs, c("naturalstories/words.tsv", "words.tsv"))
+bounds_path <- resolve_file(data_dirs, "official_sent_bounds.tsv")
+rt_path     <- resolve_file(root_dirs, c(
+  "naturalstories/processed_RTs.tsv",
+  "naturalstories/naturalstories_RTS/processed_RTs.tsv",
+  "naturalstories/naturalstories_RTs/processed_RTs.tsv",
+  "processed_RTs.tsv"
+))
+
+model_dir   <- file.path(repo_root, "models_rt2025")
+out_tsv     <- file.path(repo_root, "rt2025_split_comparison.tsv")
 dir.create(model_dir, showWarnings = FALSE, recursive = TRUE)
 
-OVERWRITE_RDS  <- TRUE
+# Whether to refit and overwrite existing .rds files (FALSE = load cached .rds if present)
+OVERWRITE_RDS <- FALSE
 ctrl <- lmerControl(optimizer = "bobyqa", calc.derivs = FALSE, optCtrl = list(maxfun = 2e5))
 
 cat("=== 1. Read `words.tsv` and merge official PTB sentence boundaries ===\n")
@@ -85,10 +110,10 @@ models_cfg <- list(
 )
 
 surp_tables <- lapply(models_cfg, function(m) {
-  w_path <- resolve_file(nlpscholar_dir, m$word)
+  w_path <- resolve_file(data_dirs, m$word)
   df_w   <- read_tsv(w_path, quote = "", show_col_types = FALSE)
   stopifnot(nrow(df_w) == 10256)
-  
+
   df_gold %>%
     select(item, word_pos) %>%
     mutate(surp = df_w$llmsurp) %>%
@@ -151,11 +176,11 @@ for (sp_name in names(splits_to_run)) {
       z_length      = as.numeric(scale(nchar(whole_clean))),
       z_in_sent_pos = as.numeric(scale(in_sent_pos))
     )
-  
+
   cat(sprintf("======================================================\n"))
   cat(sprintf("=== Running 2025 Split Scheme: %s (%d rows) ===\n", sp_name, nrow(df_sub)))
   cat(sprintf("======================================================\n"))
-  
+
   base_rds <- file.path(model_dir, sprintf("base_%s.rds", sp_name))
   if (!OVERWRITE_RDS && file.exists(base_rds)) {
     cat(sprintf("-> Loading existing Baseline LME from %s ...\n", basename(base_rds)))
@@ -172,13 +197,13 @@ for (sp_name in names(splits_to_run)) {
   }
   ll_base <- as.numeric(logLik(m_base))
   rm(m_base); gc(verbose = FALSE)
-  
+
   for (m in models_cfg) {
     full_rds <- file.path(model_dir, sprintf("full_%s_%s.rds", m$key, sp_name))
     df_fit <- df_sub %>%
       inner_join(surp_tables[[m$label]], by = c("item", "zone" = "word_pos")) %>%
       mutate(z_surprisal = as.numeric(scale(surp)))
-    
+
     if (!OVERWRITE_RDS && file.exists(full_rds)) {
       m_full <- readRDS(full_rds)
     } else {
@@ -190,13 +215,13 @@ for (sp_name in names(splits_to_run)) {
       )
       saveRDS(m_full, full_rds)
     }
-    
+
     dll  <- as.numeric(logLik(m_full)) - ll_base
     beta <- fixef(m_full)[["z_surprisal"]]
-    
+
     cat(sprintf("   %-20s | Delta_LL = %6.2f | beta = %.6f | [%s]\n",
                 m$label, dll, beta, basename(full_rds)))
-    
+
     results_log[[length(results_log) + 1L]] <- tibble(
       Split_Scheme = sp_name,
       Model        = m$label,
@@ -204,7 +229,7 @@ for (sp_name in names(splits_to_run)) {
       DLL          = round(dll, 2),
       Beta         = round(beta, 6)
     )
-    
+
     rm(m_full, df_fit); gc(verbose = FALSE)
   }
   cat("\n")
