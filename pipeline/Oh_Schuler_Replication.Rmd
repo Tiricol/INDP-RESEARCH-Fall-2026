@@ -7,12 +7,14 @@ output:
     latex_engine: xelatex
   html_document: default
 ---
-## Introduction & Replication Notes
-This report provides a complete replication of Oh & Schuler's (*TACL* 2023) statistical pipeline for calculating the delta log-likelihood (ΔLL) of GPT-2 language models on the Natural Stories self-paced reading (SPR) corpus. Three implementation details are essential for reproducing their published benchmarks:
 
-1. **Legacy (2023) vs. Updated (2025) SPR Corpus**: Because the official Natural Stories repository updated its SPR data in 2025 (`naturalstories_RTs/processed_RTs.tsv`) to fix word-position misalignments, this pipeline uses the archived 2023 release (`naturalstories/naturalstories.evmeasures`) so that ΔLL values match the paper's reported numbers. To evaluate on the corrected 2025 release instead, replace the input path with `processed_RTs.tsv` from the Natural Stories GitHub repository and adapt the TSV delimiter, column names (`WorkerId`, `RT`), and sentence-boundary flags accordingly.
-2. **Surprisal Extraction (`get_llm_surprisal.py` & Two-Stage `NLPScholar` Equivalence)**: The word-level surprisal tables loaded here (`oh_gpt2_*_word_surp.tsv`, 10,256 rows) were extracted using Oh & Schuler's official script ([`get_llm_surprisal.py`](https://github.com/byungdoh/llm_surprisal)). An equivalent 10,256-word output can also be reproduced via **`NLPScholar`**'s two-stage YAML workflow: first running an **`evaluate` YAML** to generate raw BPE subword-level surprisal predictions, and then running an **`analyze` YAML** configured with `punctuation: previous`, `save: by_word`, and `word_summary: sum` to attach punctuation to its preceding host word and sum subword surprisals across each `.whole` word span.
-3. **Undocumented Modulo-4 Partitioning Logic**: Oh & Schuler (2023) do not explicitly detail their data-partitioning algorithm in the paper. Inspecting their underlying `ModelBlocks` script ([`partition.py`](https://github.com/modelblocks/modelblocks-release/blob/master/resource-regression/scripts/partition.py)) shows that zero-indexed factor compaction is applied after behavioral filtering (`is_exp_cat_codes`: `(cat_codes(subject) + cat_codes(sentid)) %% 4`), recovering the exact 384,905 exploratory observations. In an earlier attempt, using uncompacted raw sentence IDs (`is_exp_raw_sentid`) shifted ΔLL downward by an average of 12.77 points across the four GPT-2 models; both schemes are compared below, and we recommend strictly adhering to `is_exp_cat_codes`.
+## Introduction & Replication Notes
+
+This report provides a complete replication of Oh & Schuler's (*TACL* 2023) statistical pipeline for calculating the delta log-likelihood ($\Delta\text{LL}$) of GPT-2 language models on the Natural Stories self-paced reading (SPR) corpus. Three implementation details are essential for reproducing their published benchmarks:
+
+1. **Legacy (2023) vs. Updated (2025) SPR Corpus**: Because the official Natural Stories repository updated its SPR data in 2025 (`naturalstories/processed_RTs.tsv`) to fix word-position misalignments, this pipeline uses the archived 2023 release (`naturalstories/naturalstories.evmeasures`) so that $\Delta\text{LL}$ values match the paper's reported numbers. For the controlled evaluation on the corrected 2025 release (incorporating PTB sentence-boundary reconstruction via `pipeline/build_official_sent_bounds.py`), see our companion report (`pipeline/Oh_Schuler_Replication_2025.Rmd`).
+2. **Surprisal Extraction (`get_llm_surprisal.py` & Two-Stage `NLPScholar` Equivalence)**: The word-level surprisal tables loaded here (`data/oh_gpt2_*_word_surp.tsv`, 10,256 rows) were extracted using Oh & Schuler's official script ([`get_llm_surprisal.py`](https://github.com/byungdoh/llm_surprisal)). An equivalent 10,256-word output can also be reproduced via **`NLPScholar`**'s two-stage YAML workflow: first running an **`evaluate` YAML** to generate raw BPE subword-level surprisal predictions, and then running an **`analyze` YAML** configured with `punctuation: previous`, `save: by_word`, and `word_summary: sum` to attach punctuation to its preceding host word and sum subword surprisals across each `.whole` word span.
+3. **Undocumented Modulo-4 Partitioning Logic**: Oh & Schuler (2023) do not explicitly detail their data-partitioning algorithm in the paper. Inspecting their underlying `ModelBlocks` script ([`partition.py`](https://github.com/modelblocks/modelblocks-release/blob/master/resource-regression/scripts/partition.py)) shows that zero-indexed factor compaction is applied after behavioral filtering (`is_exp_cat_codes`: `(cat_codes(subject) + cat_codes(sentid)) %% 4`), recovering the exact `384,905` exploratory observations. In an earlier attempt, using uncompacted raw sentence IDs (`is_exp_raw_sentid`) shifted $\Delta\text{LL}$ downward by an average of `12.77` points across the four GPT-2 models; both schemes are compared below, and we recommend adhering to `is_exp_cat_codes`.
 
 ```{r, message=FALSE, warning=FALSE}
 library(tidyverse)
@@ -28,18 +30,30 @@ cat_codes <- function(x) {
   match(x, u) - 1L
 }
 
-resolve_file <- function(dir_path, candidates) {
-  paths <- file.path(dir_path, candidates)
+resolve_file <- function(dirs, candidates) {
+  grid  <- expand.grid(cand = candidates, dir = dirs, stringsAsFactors = FALSE)
+  paths <- ifelse(grid$dir == ".", grid$cand, file.path(grid$dir, grid$cand))
   hit   <- paths[file.exists(paths)]
-  if (length(hit) == 0) stop(paste("Missing file:", paste(candidates, collapse = " or ")))
+  if (length(hit) == 0) {
+    stop(paste(
+      "Missing file:", paste(candidates, collapse = " or "),
+      "\nSearched in:", paste(dirs, collapse = ", ")
+    ))
+  }
   hit[1]
 }
 
-nlpscholar_dir <- "/Users/chenyanze/NLPScholar"
-ns_dir         <- "/Users/chenyanze/NS-analysis"
-words_path     <- file.path(ns_dir, "naturalstories/words.tsv")
-ev_path        <- file.path(ns_dir, "naturalstories/naturalstories.evmeasures")
-model_dir      <- file.path(ns_dir, "models_ev2023")
+root_dirs <- unique(c(".", "..", "/Users/chenyanze/NS-analysis"))
+data_dirs <- unique(c(
+  "data", "../data", "surprisals", "../surprisals", ".", "..",
+  "/Users/chenyanze/NS-analysis/data",
+  "/Users/chenyanze/NS-analysis",
+  "/Users/chenyanze/NLPScholar"
+))
+
+words_path <- resolve_file(root_dirs, c("naturalstories/words.tsv", "words.tsv"))
+ev_path    <- resolve_file(root_dirs, c("naturalstories/naturalstories.evmeasures", "naturalstories.evmeasures"))
+model_dir  <- resolve_file(root_dirs, "models_ev2023")
 
 ctrl <- lmerControl(optimizer = "bobyqa", calc.derivs = FALSE, optCtrl = list(maxfun = 2e5))
 
@@ -63,7 +77,7 @@ df_filtered <- df_ev %>%
 
 ## 2. Load word-level surprisals for all four GPT-2 variants
 read_surp <- function(candidates) {
-  df_w <- read_tsv(resolve_file(nlpscholar_dir, candidates), quote = "", show_col_types = FALSE)
+  df_w <- read_tsv(resolve_file(data_dirs, candidates), quote = "", show_col_types = FALSE)
   stopifnot(nrow(df_w) == 10256)
   df_w$llmsurp
 }
@@ -71,7 +85,7 @@ read_surp <- function(candidates) {
 df_surp <- df_gold %>%
   select(item, word_pos) %>%
   mutate(
-    surp_gpt2s  = read_surp(c("oh_gpt2_word_surp.tsv")),
+    surp_gpt2s  = read_surp(c("oh_gpt2_word_surp.tsv", "oh_gpt2_small_word_surp.tsv")),
     surp_gpt2m  = read_surp("oh_gpt2_medium_word_surp.tsv"),
     surp_gpt2l  = read_surp("oh_gpt2_large_word_surp.tsv"),
     surp_gpt2xl = read_surp("oh_gpt2_xl_word_surp.tsv")
@@ -114,13 +128,14 @@ data_exp_raw <- prep_exp_df(df_all %>% filter(is_exp_raw_sentid))
 cat("Total filtered observations:", nrow(df_all), "(Oh & Schuler: 770,102)\n")
 cat("Exploratory rows (cat_codes_mod4):", nrow(data_exp_cat), "(Oh & Schuler: 384,905)\n")
 cat("Exploratory rows (raw_sentid_mod4):", nrow(data_exp_raw), "\n")
+cat(sprintf("Exploratory-set overlap: %.2f%%\n",
+            100 * mean(df_all$is_exp_cat_codes == df_all$is_exp_raw_sentid)))
 ```
 
 
 ## Replicated ModelBlocks Partition (`cat_codes_mod4`)
-All continuous predictors (wlen, sentpos, and model surprisal) are Z-standardized strictly within each exploratory partition to avoid distributional leakage from the held-out set. Models are fit via Maximum Likelihood (REML = FALSE) rather than REML so that nested models differing in fixed effects can be validly compared via 
-ΔLL = LLfull − LLbase. 
-Following Oh & Schuler (2023), we include correlated by-participant random intercepts and slopes alongside crossed random intercepts for orthographic word type (word_type) and participant-by-sentence interaction (subj_sent), using the bobyqa optimizer (calc.derivs = FALSE) for computational tractability across ~385k observations.
+
+All continuous predictors (`wlen`, `sentpos`, and model surprisal) are Z-standardized strictly within each exploratory partition to avoid distributional leakage from the held-out set. Models are fit via Maximum Likelihood (`REML = FALSE`) rather than REML so that nested models differing in fixed effects can be validly compared via $\Delta\text{LL} = \text{LL}_{\text{full}} - \text{LL}_{\text{base}}$. Following Oh & Schuler (2023), we include correlated by-participant random intercepts and slopes alongside crossed random intercepts for orthographic word type (`word_type`) and participant-by-sentence interaction (`subj_sent`), using the `bobyqa` optimizer (`calc.derivs = FALSE`) for computational tractability across ~385k observations.
 
 ### Exploratory set
 
@@ -426,11 +441,12 @@ rm(gpt2xl_raw); gc(verbose = FALSE)
 
 ### Synthesis
 
-Summary table comparing Delta Log-Likelihood across all four GPT-2 scales under both partitioning logics against Oh & Schuler (2023):
+Summary table comparing Delta Log-Likelihood ($\Delta\text{LL}$) across all four GPT-2 scales under both partitioning logics against Oh & Schuler (2023):
 
 ```{r}
 synthesis_tbl <- tibble(
-  Model = c("GPT-2 Small (124M)", "GPT-2 Medium (355M)", "GPT-2 Large (774M)", "GPT-2 XL (1.5B)"),
+  Model      = c("GPT-2 Small (124M)", "GPT-2 Medium (355M)", "GPT-2 Large (774M)", "GPT-2 XL (1.5B)"),
+  Paper_2023 = c(613.31, 599.78, 561.25, 499.50),
   cat_codes  = round(c(dll_gpt2s_cat, dll_gpt2m_cat, dll_gpt2l_cat, dll_gpt2xl_cat), 2),
   raw_sentid = round(c(dll_gpt2s_raw, dll_gpt2m_raw, dll_gpt2l_raw, dll_gpt2xl_raw), 2)
 ) %>%
@@ -443,10 +459,11 @@ kable(
   digits = 2,
   col.names = c(
     "Model",
-    "cat_codes_mod4 (Oh & Schuler)",
-    "raw_sentid_mod4",
+    "Oh & Schuler (2023)",
+    "Replicated (cat_codes)",
+    "Uncompacted (raw_sentid)",
     "Shift (Cat - Raw)"
   ),
-  caption = "Synthesis: Delta_LL Comparison Across Partitioning Schemes"
+  caption = "Synthesis: Delta_LL Comparison Across Partitioning Schemes (2023 Legacy Data)"
 )
 ```
