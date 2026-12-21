@@ -107,7 +107,7 @@ All models are fit on the 50% Exploratory Set via Maximum Likelihood (`REML = FA
 
 ### Table 1: 2023 Legacy Data (`naturalstories/naturalstories.evmeasures`)
 
-$N_{\text{total}} = 770,102$ *filtered rows;* $N_{\text{exp}} = 384,905$ *(`cat_codes_mod4`) vs.* $384,974$ *(`raw_sentid_mod4`), overlap `70.31%`.*
+$N_{\text{total}} = 770,102$ *filtered rows;* $N_{\text{exp}} = 384,905$ *(`cat_codes_mod4`) vs.* $386,485$ *(`raw_sentid_mod4`), overlap `70.29%`.*
 
 | Model Variant | Oh & Schuler (2023) | Replicated (`cat_codes_mod4`) | Uncompacted (`raw_sentid_mod4`) | Shift (`Cat - Raw`) |
 | ----- | ----- | ----- | ----- | ----- |
