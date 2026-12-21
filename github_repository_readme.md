@@ -24,7 +24,7 @@ This repository provides a complete, standalone R statistical evaluation pipelin
      
 
 $$
-\mathrm{is\_exp} = \bigl(\mathrm{cat\_codes}(\mathrm{subject}) + \mathrm{cat\_codes}(\mathrm{sentid})\bigr) \bmod 4 \in \{0, 1\}
+\mathrm{is\\_exp} = \bigl(\mathrm{cat\\_codes}(\mathrm{subject}) + \mathrm{cat\\_codes}(\mathrm{sentid})\bigr) \bmod 4 \in \lbrace 0, 1 \rbrace
 $$
 
    * Replicating post-filter compaction (`cat_codes_mod4`) recovers the exact `384,905` exploratory observations on the 2023 dataset (`383,974` on the 2025 dataset). Omitting post-filter compaction (`raw_sentid_mod4`) alters exploratory-set membership and shifts ΔLL downward by **9.08–18.67 points** on the 2023 data and **40.99–54.62 points** on the 2025 data (where exploratory-set overlap drops to `54.09%`). Both schemes are benchmarked side-by-side.
