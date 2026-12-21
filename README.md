@@ -44,10 +44,13 @@ $$
 ```
 .
 ├── README.md
-├── Oh_Schuler_pipeline_rep.R            # Fits & caches 10 LME models on 2023 evmeasures
-├── Oh_Schuler_Replication.Rmd          # R Markdown report for 2023 exact replication
-├── Oh_Schuler_pipeline_rep_2025.R       # Fits & caches 10 LME models on 2025 processed_RTs.tsv
-├── Oh_Schuler_Replication_2025.Rmd     # Companion R Markdown report for 2025 corrected data
+├── pipeline/                            # Core replication scripts & compiled PDF reports
+│   ├── Oh_Schuler_pipeline_rep.R        # Fits & caches 10 LME models on 2023 evmeasures
+│   ├── Oh_Schuler_Replication.Rmd       # R Markdown report for 2023 exact replication
+│   ├── Oh_Schuler_eva.pdf               # Compiled PDF report (2023 legacy data)
+│   ├── Oh_Schuler_pipeline_rep_2025.R   # Fits & caches 10 LME models on 2025 processed_RTs.tsv
+│   ├── Oh_Schuler_Replication_2025.Rmd  # Companion R Markdown report for 2025 corrected data
+│   └── Oh_Schuler_2025.pdf              # Compiled PDF report (2025 corrected data)
 ├── ev2023_split_comparison.tsv          # Cached Delta_LL summary table (2023 data)
 ├── rt2025_split_comparison.tsv          # Cached Delta_LL summary table (2025 data)
 ├── data/
@@ -56,15 +59,16 @@ $$
 │   ├── oh_gpt2_medium_word_surp.tsv     # GPT-2 Medium (355M) word-level surprisals
 │   ├── oh_gpt2_large_word_surp.tsv      # GPT-2 Large (774M) word-level surprisals
 │   └── oh_gpt2_xl_word_surp.tsv         # GPT-2 XL (1.5B) word-level surprisals
-├── naturalstories/                      # Clone official Natural Stories repo here
+├── naturalstories/                      # Official Natural Stories corpus directory
 │   ├── words.tsv
-│   ├── naturalstories.evmeasures        # Archived 2023 event-measures table
+│   ├── naturalstories.evmeasures        # [Not uploaded due to GitHub file-size limits]*
 │   └── naturalstories_RTS/
-│       └── processed_RTs.tsv            # Updated 2025 SPR reading times
-├── models_ev2023/                       # Local .rds LME cache for 2023 data (git-ignored)
-└── models_rt2025/                       # Local .rds LME cache for 2025 data (git-ignored)
-
+│       └── processed_RTs.tsv            # [Not uploaded due to GitHub file-size limits]*
+├── models_ev2023/                       # [Not uploaded due to GitHub file-size limits]*
+└── models_rt2025/                       # [Not uploaded due to GitHub file-size limits]*
 ```
+
+> **\*Note on Large Files:** Due to GitHub file-size limits, `naturalstories.evmeasures`, `processed_RTs.tsv`, and the fitted `.rds` model caches (`models_ev2023/` and `models_rt2025/`) are currently omitted from this repository. Alternative hosting for external download (e.g., GitHub Releases / OSF / Google Drive) is currently being arranged.
 
 > **Path Configuration Note**: Before running on a new machine, verify that `nlpscholar_dir` and `ns_dir` / `ns_root` at the top of the `.R` and `.Rmd` files point to your local `data/` and `naturalstories/` directories.
 
