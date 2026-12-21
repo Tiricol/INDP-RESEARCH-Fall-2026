@@ -145,6 +145,6 @@ $N_{\text{total}} = 768,725$ *filtered rows;* $N_{\text{exp}} = 383,974$ *(`cat_
 
 ## References
 
-* Oh, B.-D., & Schuler, W. (2023). Why does surprisal from larger transformer-based language models provide a poorer fit to human reading times? *Transactions of the Association for Computational Linguistics (TACL)*, 11, 336–350.
+* Byung-Doh Oh, William Schuler; Why Does Surprisal From Larger Transformer-Based Language Models Provide a Poorer Fit to Human Reading Times?. Transactions of the Association for Computational Linguistics 2023; 11 336–350. doi: https://doi.org/10.1162/tacl_a_00548
 
-* Futrell, R., Gibson, E., Tily, H. J., Blank, I., Vishnevetsky, A., Piantadosi, S. T., & Fedorenko, E. (2021). The Natural Stories corpus: A reading-time corpus of English texts containing rare syntactic constructions. *Language Resources and Evaluation*, 55, 63–77.
+* Futrell, R., Gibson, E., Tily, H.J. et al. The Natural Stories corpus: a reading-time corpus of English texts containing rare syntactic constructions. Lang Resources & Evaluation 55, 63–77 (2021). https://doi.org/10.1007/s10579-020-09503-7
