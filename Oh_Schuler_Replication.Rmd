@@ -1,0 +1,452 @@
+---
+title: "COSC 482 Replication Report: Oh & Schuler (TACL 2023)"
+author: "Yanze (Tiricol) Chen"
+date: "2026-12-21"
+output:
+  pdf_document:
+    latex_engine: xelatex
+  html_document: default
+---
+## Introduction & Replication Notes
+This report provides a complete replication of Oh & Schuler's (*TACL* 2023) statistical pipeline for calculating the delta log-likelihood (ΔLL) of GPT-2 language models on the Natural Stories self-paced reading (SPR) corpus. Three implementation details are essential for reproducing their published benchmarks:
+
+1. **Legacy (2023) vs. Updated (2025) SPR Corpus**: Because the official Natural Stories repository updated its SPR data in 2025 (`naturalstories_RTs/processed_RTs.tsv`) to fix word-position misalignments, this pipeline uses the archived 2023 release (`naturalstories/naturalstories.evmeasures`) so that ΔLL values match the paper's reported numbers. To evaluate on the corrected 2025 release instead, replace the input path with `processed_RTs.tsv` from the Natural Stories GitHub repository and adapt the TSV delimiter, column names (`WorkerId`, `RT`), and sentence-boundary flags accordingly.
+2. **Surprisal Extraction (`get_llm_surprisal.py` & Two-Stage `NLPScholar` Equivalence)**: The word-level surprisal tables loaded here (`oh_gpt2_*_word_surp.tsv`, 10,256 rows) were extracted using Oh & Schuler's official script ([`get_llm_surprisal.py`](https://github.com/byungdoh/llm_surprisal)). An equivalent 10,256-word output can also be reproduced via **`NLPScholar`**'s two-stage YAML workflow: first running an **`evaluate` YAML** to generate raw BPE subword-level surprisal predictions, and then running an **`analyze` YAML** configured with `punctuation: previous`, `save: by_word`, and `word_summary: sum` to attach punctuation to its preceding host word and sum subword surprisals across each `.whole` word span.
+3. **Undocumented Modulo-4 Partitioning Logic**: Oh & Schuler (2023) do not explicitly detail their data-partitioning algorithm in the paper. Inspecting their underlying `ModelBlocks` script ([`partition.py`](https://github.com/modelblocks/modelblocks-release/blob/master/resource-regression/scripts/partition.py)) shows that zero-indexed factor compaction is applied after behavioral filtering (`is_exp_cat_codes`: `(cat_codes(subject) + cat_codes(sentid)) %% 4`), recovering the exact 384,905 exploratory observations. In an earlier attempt, using uncompacted raw sentence IDs (`is_exp_raw_sentid`) shifted ΔLL downward by an average of 12.77 points across the four GPT-2 models; both schemes are compared below, and we recommend strictly adhering to `is_exp_cat_codes`.
+
+```{r, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(lme4)
+library(knitr)
+```
+
+## Load and preprocess data
+
+```{r, message=FALSE, warning=FALSE}
+cat_codes <- function(x) {
+  u <- sort(unique(x), method = "radix")
+  match(x, u) - 1L
+}
+
+resolve_file <- function(dir_path, candidates) {
+  paths <- file.path(dir_path, candidates)
+  hit   <- paths[file.exists(paths)]
+  if (length(hit) == 0) stop(paste("Missing file:", paste(candidates, collapse = " or ")))
+  hit[1]
+}
+
+nlpscholar_dir <- "/Users/chenyanze/NLPScholar"
+ns_dir         <- "/Users/chenyanze/NS-analysis"
+words_path     <- file.path(ns_dir, "naturalstories/words.tsv")
+ev_path        <- file.path(ns_dir, "naturalstories/naturalstories.evmeasures")
+model_dir      <- file.path(ns_dir, "models_ev2023")
+
+ctrl <- lmerControl(optimizer = "bobyqa", calc.derivs = FALSE, optCtrl = list(maxfun = 2e5))
+
+## 1. Extract 10,256 gold word tokens & filter 2023 reading times
+df_gold <- read_tsv(words_path, col_names = c("id", "word_text"), quote = "", show_col_types = FALSE) %>%
+  filter(grepl("\\.whole$", id)) %>%
+  separate(id, into = c("item", "word_pos", "type"), sep = "\\.", convert = TRUE) %>%
+  select(item, word_pos, whole_gold = word_text) %>%
+  arrange(item, word_pos)
+
+df_ev <- read_delim(ev_path, delim = " ", quote = "", show_col_types = FALSE)
+
+df_filtered <- df_ev %>%
+  filter(
+    correct > 4,
+    fdur > 100 & fdur < 3000,
+    startofsentence == 0,
+    endofsentence == 0
+  ) %>%
+  inner_join(df_gold, by = c("item", "zone" = "word_pos"))
+
+## 2. Load word-level surprisals for all four GPT-2 variants
+read_surp <- function(candidates) {
+  df_w <- read_tsv(resolve_file(nlpscholar_dir, candidates), quote = "", show_col_types = FALSE)
+  stopifnot(nrow(df_w) == 10256)
+  df_w$llmsurp
+}
+
+df_surp <- df_gold %>%
+  select(item, word_pos) %>%
+  mutate(
+    surp_gpt2s  = read_surp(c("oh_gpt2_word_surp.tsv")),
+    surp_gpt2m  = read_surp("oh_gpt2_medium_word_surp.tsv"),
+    surp_gpt2l  = read_surp("oh_gpt2_large_word_surp.tsv"),
+    surp_gpt2xl = read_surp("oh_gpt2_xl_word_surp.tsv")
+  )
+
+## 3. Construct both Modulo-4 partition masks
+subj_lookup <- df_filtered %>%
+  distinct(subject) %>%
+  arrange(subject) %>%
+  mutate(subject_id_num = row_number() - 1L)
+
+df_all <- df_filtered %>%
+  left_join(subj_lookup, by = "subject") %>%
+  inner_join(df_surp, by = c("item", "zone" = "word_pos")) %>%
+  mutate(
+    is_exp_raw_sentid = ((subject_id_num + as.integer(sentid)) %% 4L) %in% c(0L, 1L),
+    is_exp_cat_codes  = ((cat_codes(subject) + cat_codes(sentid)) %% 4L) %in% c(0L, 1L)
+  )
+
+## Prepare standardized exploratory dataframes (scaled strictly within each split)
+prep_exp_df <- function(df_sub) {
+  df_sub %>%
+    mutate(
+      log_RT        = log(fdur),
+      word_type     = as.factor(word),
+      subj_sent     = as.factor(paste0(subject, "_", sentid)),
+      WorkerId      = as.factor(subject),
+      z_length      = as.numeric(scale(wlen)),
+      z_in_sent_pos = as.numeric(scale(sentpos)),
+      z_surp_gpt2s  = as.numeric(scale(surp_gpt2s)),
+      z_surp_gpt2m  = as.numeric(scale(surp_gpt2m)),
+      z_surp_gpt2l  = as.numeric(scale(surp_gpt2l)),
+      z_surp_gpt2xl = as.numeric(scale(surp_gpt2xl))
+    )
+}
+
+data_exp_cat <- prep_exp_df(df_all %>% filter(is_exp_cat_codes))
+data_exp_raw <- prep_exp_df(df_all %>% filter(is_exp_raw_sentid))
+
+cat("Total filtered observations:", nrow(df_all), "(Oh & Schuler: 770,102)\n")
+cat("Exploratory rows (cat_codes_mod4):", nrow(data_exp_cat), "(Oh & Schuler: 384,905)\n")
+cat("Exploratory rows (raw_sentid_mod4):", nrow(data_exp_raw), "\n")
+```
+
+
+## Replicated ModelBlocks Partition (`cat_codes_mod4`)
+All continuous predictors (wlen, sentpos, and model surprisal) are Z-standardized strictly within each exploratory partition to avoid distributional leakage from the held-out set. Models are fit via Maximum Likelihood (REML = FALSE) rather than REML so that nested models differing in fixed effects can be validly compared via 
+ΔLL = LLfull − LLbase. 
+Following Oh & Schuler (2023), we include correlated by-participant random intercepts and slopes alongside crossed random intercepts for orthographic word type (word_type) and participant-by-sentence interaction (subj_sent), using the bobyqa optimizer (calc.derivs = FALSE) for computational tractability across ~385k observations.
+
+### Exploratory set
+
+#### Fit baseline model
+
+```{r}
+#### Comment out before knitting
+## code to fit model
+# base_cat <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos +
+#     (1 + z_length + z_in_sent_pos | WorkerId) +
+#     (1 | word_type) + (1 | subj_sent),
+#   data = data_exp_cat, REML = FALSE, control = ctrl
+# )
+# saveRDS(base_cat, file.path(model_dir, "base_cat_codes_mod4.rds"))
+```
+
+```{r}
+base_cat = readRDS(file.path(model_dir, "base_cat_codes_mod4.rds"))
+
+## Display the coefficients
+round(summary(base_cat)$coefficients, 5)
+
+## Display loglik
+ll_base_cat = as.numeric(logLik(base_cat))
+logLik(base_cat)
+
+rm(base_cat); gc(verbose = FALSE)
+```
+
+#### Fit GPT-2 Small (124M) model
+
+```{r}
+#### Comment out before knitting
+## code to fit model
+# gpt2s_cat <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2s +
+#     (1 + z_length + z_in_sent_pos + z_surp_gpt2s | WorkerId) +
+#     (1 | word_type) + (1 | subj_sent),
+#   data = data_exp_cat, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2s_cat, file.path(model_dir, "full_gpt2s_cat_codes_mod4.rds"))
+```
+
+```{r}
+gpt2s_cat = readRDS(file.path(model_dir, "full_gpt2s_cat_codes_mod4.rds"))
+
+## Display the coefficients
+round(summary(gpt2s_cat)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2s_cat)
+
+## Display Delta_LL
+dll_gpt2s_cat = as.numeric(logLik(gpt2s_cat)) - ll_base_cat
+round(dll_gpt2s_cat, 2)
+
+rm(gpt2s_cat); gc(verbose = FALSE)
+```
+
+#### Fit GPT-2 Medium (355M) model
+
+```{r}
+#### Comment out before knitting
+## code to fit model
+# gpt2m_cat <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2m +
+#     (1 + z_length + z_in_sent_pos + z_surp_gpt2m | WorkerId) +
+#     (1 | word_type) + (1 | subj_sent),
+#   data = data_exp_cat, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2m_cat, file.path(model_dir, "full_gpt2m_cat_codes_mod4.rds"))
+```
+
+```{r}
+gpt2m_cat = readRDS(file.path(model_dir, "full_gpt2m_cat_codes_mod4.rds"))
+
+## Display the coefficients
+round(summary(gpt2m_cat)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2m_cat)
+
+## Display Delta_LL
+dll_gpt2m_cat = as.numeric(logLik(gpt2m_cat)) - ll_base_cat
+round(dll_gpt2m_cat, 2)
+
+rm(gpt2m_cat); gc(verbose = FALSE)
+```
+
+#### Fit GPT-2 Large (774M) model
+
+```{r}
+#### Comment out before knitting
+## code to fit model
+# gpt2l_cat <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2l +
+#     (1 + z_length + z_in_sent_pos + z_surp_gpt2l | WorkerId) +
+#     (1 | word_type) + (1 | subj_sent),
+#   data = data_exp_cat, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2l_cat, file.path(model_dir, "full_gpt2l_cat_codes_mod4.rds"))
+```
+
+```{r}
+gpt2l_cat = readRDS(file.path(model_dir, "full_gpt2l_cat_codes_mod4.rds"))
+
+## Display the coefficients
+round(summary(gpt2l_cat)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2l_cat)
+
+## Display Delta_LL
+dll_gpt2l_cat = as.numeric(logLik(gpt2l_cat)) - ll_base_cat
+round(dll_gpt2l_cat, 2)
+
+rm(gpt2l_cat); gc(verbose = FALSE)
+```
+
+#### Fit GPT-2 XL (1.5B) model
+
+```{r}
+#### Comment out before knitting
+## code to fit model
+# gpt2xl_cat <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2xl +
+#     (1 + z_length + z_in_sent_pos + z_surp_gpt2xl | WorkerId) +
+#     (1 | word_type) + (1 | subj_sent),
+#   data = data_exp_cat, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2xl_cat, file.path(model_dir, "full_gpt2xl_cat_codes_mod4.rds"))
+```
+
+```{r}
+gpt2xl_cat = readRDS(file.path(model_dir, "full_gpt2xl_cat_codes_mod4.rds"))
+
+## Display the coefficients
+round(summary(gpt2xl_cat)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2xl_cat)
+
+## Display Delta_LL
+dll_gpt2xl_cat = as.numeric(logLik(gpt2xl_cat)) - ll_base_cat
+round(dll_gpt2xl_cat, 2)
+
+rm(gpt2xl_cat); gc(verbose = FALSE)
+```
+
+
+## Uncompacted Sentence-ID Partition (`raw_sentid_mod4`)
+
+### Exploratory set
+
+#### Fit baseline model
+
+```{r}
+#### Comment out before knitting
+## code to fit model
+# base_raw <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos +
+#     (1 + z_length + z_in_sent_pos | WorkerId) +
+#     (1 | word_type) + (1 | subj_sent),
+#   data = data_exp_raw, REML = FALSE, control = ctrl
+# )
+# saveRDS(base_raw, file.path(model_dir, "base_raw_sentid_mod4.rds"))
+```
+
+```{r}
+base_raw = readRDS(file.path(model_dir, "base_raw_sentid_mod4.rds"))
+
+## Display the coefficients
+round(summary(base_raw)$coefficients, 5)
+
+## Display loglik
+ll_base_raw = as.numeric(logLik(base_raw))
+logLik(base_raw)
+
+rm(base_raw); gc(verbose = FALSE)
+```
+
+#### Fit GPT-2 Small (124M) model
+
+```{r}
+#### Comment out before knitting
+## code to fit model
+# gpt2s_raw <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2s +
+#     (1 + z_length + z_in_sent_pos + z_surp_gpt2s | WorkerId) +
+#     (1 | word_type) + (1 | subj_sent),
+#   data = data_exp_raw, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2s_raw, file.path(model_dir, "full_gpt2s_raw_sentid_mod4.rds"))
+```
+
+```{r}
+gpt2s_raw = readRDS(file.path(model_dir, "full_gpt2s_raw_sentid_mod4.rds"))
+
+## Display the coefficients
+round(summary(gpt2s_raw)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2s_raw)
+
+## Display Delta_LL
+dll_gpt2s_raw = as.numeric(logLik(gpt2s_raw)) - ll_base_raw
+round(dll_gpt2s_raw, 2)
+
+rm(gpt2s_raw); gc(verbose = FALSE)
+```
+
+#### Fit GPT-2 Medium (355M) model
+
+```{r}
+#### Comment out before knitting
+## code to fit model
+# gpt2m_raw <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2m +
+#     (1 + z_length + z_in_sent_pos + z_surp_gpt2m | WorkerId) +
+#     (1 | word_type) + (1 | subj_sent),
+#   data = data_exp_raw, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2m_raw, file.path(model_dir, "full_gpt2m_raw_sentid_mod4.rds"))
+```
+
+```{r}
+gpt2m_raw = readRDS(file.path(model_dir, "full_gpt2m_raw_sentid_mod4.rds"))
+
+## Display the coefficients
+round(summary(gpt2m_raw)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2m_raw)
+
+## Display Delta_LL
+dll_gpt2m_raw = as.numeric(logLik(gpt2m_raw)) - ll_base_raw
+round(dll_gpt2m_raw, 2)
+
+rm(gpt2m_raw); gc(verbose = FALSE)
+```
+
+#### Fit GPT-2 Large (774M) model
+
+```{r}
+#### Comment out before knitting
+## code to fit model
+# gpt2l_raw <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2l +
+#     (1 + z_length + z_in_sent_pos + z_surp_gpt2l | WorkerId) +
+#     (1 | word_type) + (1 | subj_sent),
+#   data = data_exp_raw, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2l_raw, file.path(model_dir, "full_gpt2l_raw_sentid_mod4.rds"))
+```
+
+```{r}
+gpt2l_raw = readRDS(file.path(model_dir, "full_gpt2l_raw_sentid_mod4.rds"))
+
+## Display the coefficients
+round(summary(gpt2l_raw)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2l_raw)
+
+## Display Delta_LL
+dll_gpt2l_raw = as.numeric(logLik(gpt2l_raw)) - ll_base_raw
+round(dll_gpt2l_raw, 2)
+
+rm(gpt2l_raw); gc(verbose = FALSE)
+```
+
+#### Fit GPT-2 XL (1.5B) model
+
+```{r}
+#### Comment out before knitting
+## code to fit model
+# gpt2xl_raw <- lmer(
+#   log_RT ~ z_length + z_in_sent_pos + z_surp_gpt2xl +
+#     (1 + z_length + z_in_sent_pos + z_surp_gpt2xl | WorkerId) +
+#     (1 | word_type) + (1 | subj_sent),
+#   data = data_exp_raw, REML = FALSE, control = ctrl
+# )
+# saveRDS(gpt2xl_raw, file.path(model_dir, "full_gpt2xl_raw_sentid_mod4.rds"))
+```
+
+```{r}
+gpt2xl_raw = readRDS(file.path(model_dir, "full_gpt2xl_raw_sentid_mod4.rds"))
+
+## Display the coefficients
+round(summary(gpt2xl_raw)$coefficients, 5)
+
+## Display loglik
+logLik(gpt2xl_raw)
+
+## Display Delta_LL
+dll_gpt2xl_raw = as.numeric(logLik(gpt2xl_raw)) - ll_base_raw
+round(dll_gpt2xl_raw, 2)
+
+rm(gpt2xl_raw); gc(verbose = FALSE)
+```
+
+
+### Synthesis
+
+Summary table comparing Delta Log-Likelihood across all four GPT-2 scales under both partitioning logics against Oh & Schuler (2023):
+
+```{r}
+synthesis_tbl <- tibble(
+  Model = c("GPT-2 Small (124M)", "GPT-2 Medium (355M)", "GPT-2 Large (774M)", "GPT-2 XL (1.5B)"),
+  cat_codes  = round(c(dll_gpt2s_cat, dll_gpt2m_cat, dll_gpt2l_cat, dll_gpt2xl_cat), 2),
+  raw_sentid = round(c(dll_gpt2s_raw, dll_gpt2m_raw, dll_gpt2l_raw, dll_gpt2xl_raw), 2)
+) %>%
+  mutate(
+    Partition_Shift = round(cat_codes - raw_sentid, 2)
+  )
+
+kable(
+  synthesis_tbl,
+  digits = 2,
+  col.names = c(
+    "Model",
+    "cat_codes_mod4 (Oh & Schuler)",
+    "raw_sentid_mod4",
+    "Shift (Cat - Raw)"
+  ),
+  caption = "Synthesis: Delta_LL Comparison Across Partitioning Schemes"
+)
+```
