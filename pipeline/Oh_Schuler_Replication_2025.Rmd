@@ -16,10 +16,6 @@ library(knitr)
 
 ## Pipeline Adjustments for the 2025 Corrected Dataset
 
-This companion report applies the exact LME evaluation pipeline from our 2023 benchmark replication to the updated 2025 Natural Stories SPR release (`naturalstories_RTS/processed_RTs.tsv`), which resolves word-zone misalignments in the legacy `naturalstories.evmeasures` file. Adapting the pipeline to the 2025 release requires three data-processing adjustments:
-
-## Pipeline Adjustments for the 2025 Corrected Dataset
-
 This companion report applies the exact LME evaluation pipeline from our 2023 benchmark replication to the updated 2025 Natural Stories SPR release (`naturalstories_RTS/processed_RTs.tsv`), which resolves word-zone misalignments in the legacy `naturalstories.evmeasures` file. Adapting the pipeline to the 2025 release requires four data-processing adjustments:
 
 1. **Schema Mapping & Trial Deduplication**: Unlike space-separated `naturalstories.evmeasures` (`subject`, `fdur`), `processed_RTs.tsv` is tab-separated (`WorkerId`, `RT`, `item`, `zone`, `word`, `correct`). We apply `distinct(WorkerId, item, zone, .keep_all = TRUE)` prior to merging to ensure unique participant-token observations (`768,725` filtered rows).
