@@ -1,12 +1,12 @@
 # Replicating Oh & Schuler (*TACL* 2023) on Legacy (2023) and Corrected (2025) Natural Stories Data
 
-This repository provides a complete, standalone R statistical evaluation pipeline replicating the self-paced reading (SPR) psycholinguistic benchmarks.$\Delta\text{LL}$, Delta Log-Likelihood) across the GPT-2 model family (124M–1.5B) reported in **Oh & Schuler (*TACL* 2023)**, alongside a controlled companion evaluation on the **2025 corrected Natural Stories release**.
+This repository provides a complete, standalone R statistical evaluation pipeline replicating the self-paced reading (SPR) psycholinguistic benchmarks.(ΔLL, Delta Log-Likelihood) across the GPT-2 model family (124M–1.5B) reported in **Oh & Schuler (*TACL* 2023)**, alongside a controlled companion evaluation on the **2025 corrected Natural Stories release**.
 
 ## Key Replication & Methodological Notes
 
 1. **Legacy (2023) vs. Corrected (2025) SPR Releases**
 
-   * **2023 Legacy Pipeline (`Oh_Schuler_pipeline_rep.R` / `.Rmd`)**: Evaluates models on the archived `naturalstories.evmeasures` dataset used in Oh & Schuler (2023), reproducing their published $\Delta\text{LL}$ benchmarks to two decimal places (`613.31`, `599.78`, `561.25`, `499.50`).
+   * **2023 Legacy Pipeline (`Oh_Schuler_pipeline_rep.R` / `.Rmd`)**: Evaluates models on the archived `naturalstories.evmeasures` dataset used in Oh & Schuler (2023), reproducing their published ΔLL benchmarks to two decimal places (`613.31`, `599.78`, `561.25`, `499.50`).
 
    * **2025 Corrected Pipeline (`Oh_Schuler_pipeline_rep_2025.R` / `.Rmd`)**: Applies the identical LME specification to the updated `naturalstories_RTS/processed_RTs.tsv` release (which fixes legacy word-zone misalignments). Adapting to the 2025 schema incorporates three adjustments:
 
@@ -27,7 +27,7 @@ This repository provides a complete, standalone R statistical evaluation pipelin
      \text{splitID} = (\text{cat\_codes}(\text{subject}) + \text{cat\_codes}(\text{sentid})) \bmod 4 \in \{0, 1\}
      $$
 
-   * Replicating post-filter compaction (`cat_codes_mod4`) recovers the exact `384,905` exploratory observations on the 2023 dataset (`383,974` on the 2025 dataset). Omitting post-filter compaction (`raw_sentid_mod4`) alters exploratory-set membership and shifts $\Delta\text{LL}$ downward by **9.08–18.67 points** on the 2023 data and **40.99–54.62 points** on the 2025 data (where exploratory-set overlap drops to `54.09%`). Both schemes are benchmarked side-by-side.
+   * Replicating post-filter compaction (`cat_codes_mod4`) recovers the exact `384,905` exploratory observations on the 2023 dataset (`383,974` on the 2025 dataset). Omitting post-filter compaction (`raw_sentid_mod4`) alters exploratory-set membership and shifts ΔLL downward by **9.08–18.67 points** on the 2023 data and **40.99–54.62 points** on the 2025 data (where exploratory-set overlap drops to `54.09%`). Both schemes are benchmarked side-by-side.
 
 3. **Upstream Surprisal Extraction (`get_llm_surprisal.py` & `NLPScholar` Equivalence)**
 
