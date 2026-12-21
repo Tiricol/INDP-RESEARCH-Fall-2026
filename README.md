@@ -64,7 +64,6 @@ $$
 │   └── oh_gpt2_xl_word_surp.tsv         # GPT-2 XL (1.5B) word-level surprisals
 ├── naturalstories/                      # Official Natural Stories corpus files
 │   ├── words.tsv                        # Master token-to-zone alignment table
-│   ├── all-parses-aligned.txt.penn      # Aligned PTB constituent trees (input to boundary script)
 │   ├── naturalstories.evmeasures        # [Not uploaded due to GitHub file-size limits]*
 │   └── processed_RTs.tsv                # [Not uploaded due to GitHub file-size limits]*
 ├── models_ev2023/                       # [Not uploaded due to GitHub file-size limits]*
