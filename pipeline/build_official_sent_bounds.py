@@ -1,11 +1,32 @@
+"""
+pipeline/build_official_sent_bounds.py
+
+Reconstructs official sentence IDs (1..485) and sentence-initial/final boundary
+flags for the Natural Stories corpus from the aligned Penn Treebank constituent
+parses (all-parses-aligned.txt.penn), saving data/official_sent_bounds.tsv.
+"""
+
 from pathlib import Path
 import re
 import pandas as pd
 
-# Resolve paths relative to the repository root (assuming this script sits in pipeline/ or data/)
 repo_root = Path(__file__).resolve().parent.parent
-penn_path = repo_root / "naturalstories/parses/penn/all-parses-aligned.txt.penn"
 out_path  = repo_root / "data/official_sent_bounds.tsv"
+
+# Check common locations if the user downloaded all-parses-aligned.txt.penn
+candidates = [
+    repo_root / "naturalstories/all-parses-aligned.txt.penn",
+    repo_root / "naturalstories/parses/penn/all-parses-aligned.txt.penn",
+]
+penn_path = next((p for p in candidates if p.exists()), None)
+
+if penn_path is None:
+    raise FileNotFoundError(
+        "Could not find 'all-parses-aligned.txt.penn' under 'naturalstories/'. "
+        "Note: 'data/official_sent_bounds.tsv' is already pre-generated in this repository. "
+        "To regenerate it from scratch, download 'parses/penn/all-parses-aligned.txt.penn' "
+        "from https://github.com/languageMIT/naturalstories and place it in 'naturalstories/'."
+    )
 
 with open(penn_path, encoding="utf-8") as f:
     text = f.read()
@@ -17,7 +38,7 @@ records = []
 for sent_id, tree in enumerate(raw_trees, start=1):
     # Match all leaf nodes formatted as token/item.zone or token/item.zone.sub (ignoring -NONE- traces)
     matches = re.findall(r"[^\s()]+\/(\d+)\.(\d+)(?:\.[A-Za-z0-9]+)?\)", tree)
-    
+
     # Deduplicate (item, zone) pairs in order of appearance within the current sentence
     # (e.g., merging sub-tokens 1.10.1 and 1.10.2 back into a single presentation zone 10)
     seen = set()
@@ -27,7 +48,7 @@ for sent_id, tree in enumerate(raw_trees, start=1):
         if key not in seen:
             seen.add(key)
             sent_zones.append(key)
-            
+
     sent_len = len(sent_zones)
     for idx, (item_id, zone_id) in enumerate(sent_zones, start=1):
         records.append({
