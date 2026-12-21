@@ -23,9 +23,9 @@ This repository provides a complete, standalone R statistical evaluation pipelin
    * Auditing `partition.py` reveals that zero-indexed lexicographical factor compaction (`.astype('category').cat.codes`) is applied **after** behavioral filtering:
      
 
-     $$
-     splitID = (cat_ codes(subject) + cat_ codes(sentid)) mod 4 in {0, 1}
-     $$
+$$
+\text{is\_exp} = \bigl(\texttt{cat\_codes}(\text{subject}) + \texttt{cat\_codes}(\text{sentid})\bigr) \bmod 4 \in \{0, 1\}
+$$
 
    * Replicating post-filter compaction (`cat_codes_mod4`) recovers the exact `384,905` exploratory observations on the 2023 dataset (`383,974` on the 2025 dataset). Omitting post-filter compaction (`raw_sentid_mod4`) alters exploratory-set membership and shifts ΔLL downward by **9.08–18.67 points** on the 2023 data and **40.99–54.62 points** on the 2025 data (where exploratory-set overlap drops to `54.09%`). Both schemes are benchmarked side-by-side.
 
