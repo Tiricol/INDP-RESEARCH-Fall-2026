@@ -45,9 +45,9 @@ $$
 .
 ├── README.md
 ├── Oh_Schuler_pipeline_rep.R            # Fits & caches 10 LME models on 2023 evmeasures
-├── Oh_Schuler_pipeline_rep.Rmd          # R Markdown report for 2023 exact replication
+├── Oh_Schuler_Replication.Rmd          # R Markdown report for 2023 exact replication
 ├── Oh_Schuler_pipeline_rep_2025.R       # Fits & caches 10 LME models on 2025 processed_RTs.tsv
-├── Oh_Schuler_pipeline_rep_2025.Rmd     # Companion R Markdown report for 2025 corrected data
+├── Oh_Schuler_Replication_2025.Rmd     # Companion R Markdown report for 2025 corrected data
 ├── ev2023_split_comparison.tsv          # Cached Delta_LL summary table (2023 data)
 ├── rt2025_split_comparison.tsv          # Cached Delta_LL summary table (2025 data)
 ├── data/
