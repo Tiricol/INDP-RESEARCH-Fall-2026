@@ -39,12 +39,13 @@ $$
 
      2. **`analyze` YAML**: Configure `punctuation: previous`, `save: by_word`, and `word_summary: sum` to attach punctuation to its preceding host word and sum subword surprisals across each `.whole` word span.
 
+
+
 ## Repository Structure
 
 ```text
 .
 ├── README.md
-├── .gitignore
 ├── pipeline/                            # Core preprocessing, replication scripts & PDF reports
 │   ├── build_official_sent_bounds.py    # Extracts PTB sentence IDs & boundary flags from aligned parses
 │   ├── Oh_Schuler_pipeline_rep.R        # Fits & caches 10 LME models on 2023 evmeasures
