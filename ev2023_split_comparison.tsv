@@ -1,0 +1,9 @@
+Split_Scheme	N_Exp_Rows	Model	DLL	Beta	RDS_File
+raw_sentid_mod4	386485	GPT-2 Small (124M)	604.23	0.01756	full_gpt2s_raw_sentid_mod4.rds
+raw_sentid_mod4	386485	GPT-2 Medium (355M)	581.11	0.01664	full_gpt2m_raw_sentid_mod4.rds
+raw_sentid_mod4	386485	GPT-2 Large (774M)	550.13	0.01591	full_gpt2l_raw_sentid_mod4.rds
+raw_sentid_mod4	386485	GPT-2 XL (1.5B)	487.3	0.0147	full_gpt2xl_raw_sentid_mod4.rds
+cat_codes_mod4	384905	GPT-2 Small (124M)	613.31	0.01734	full_gpt2s_cat_codes_mod4.rds
+cat_codes_mod4	384905	GPT-2 Medium (355M)	599.78	0.01659	full_gpt2m_cat_codes_mod4.rds
+cat_codes_mod4	384905	GPT-2 Large (774M)	561.25	0.01575	full_gpt2l_cat_codes_mod4.rds
+cat_codes_mod4	384905	GPT-2 XL (1.5B)	499.5	0.01465	full_gpt2xl_cat_codes_mod4.rds
